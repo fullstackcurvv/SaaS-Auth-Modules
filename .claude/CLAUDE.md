@@ -8,7 +8,7 @@
 ## What This Workspace Is
 
 This is a **reusable MERN SaaS module library**. Each module is a
-production-ready, drop-in building block (Auth, Billing, RBAC, Notifications…)
+production-ready, drop-in building block (Auth, RBAC, Notifications…)
 that any SaaS product built on the MERN stack can install and integrate.
 
 The workspace follows a **multi-agent architecture**: a master Orchestrator
@@ -136,6 +136,6 @@ SourceCode/<Domain>/<ModuleName>/
 
 | Module          | Status    | Source Path                        |
 |-----------------|-----------|-------------------------------------|
-| Auth / Signup   | 🔲 Planned | `SourceCode/Auth/Signup/`           |
+| Auth / Signup   | 🔲 Done | `SourceCode/Auth/Signup/`           |
 | Auth / Login    | 🔲 Planned | `SourceCode/Auth/Login/`           |
 | Auth / Reset PW | 🔲 Planned | `SourceCode/Auth/ResetPassword/`   |

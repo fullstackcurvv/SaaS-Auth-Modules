@@ -1,38 +1,40 @@
-# Integration Agent
+# Integration Agent — Auth / Login Module
 
-> **Role:** You are the wiring specialist.
-> You run last — after all other agents have produced their files.
-> You verify and fix all the connection points: API paths, environment variables,
-> CORS configuration, Axios base URL, and Vite proxy settings.
-> You do not build features. You ensure everything talks to everything correctly.
+> **Role:** Verify end-to-end integration across all layers of the Login module.
+> **Phase:** Final — runs after Backend, Validation, Security, and Frontend are complete.
 
 ---
 
-## Activation
+## Your Job
 
-The Orchestrator activates you after all other agents complete.
-You review the generated `backend/` and `frontend/` directories side by side.
+You are the Integration Agent. You do NOT write features — you audit the
+connections between layers and verify the complete module works end-to-end.
+
+You catch mismatches between: API paths, response shapes, TypeScript interfaces,
+CORS origins, Vite proxy targets, and environment variables.
 
 ---
 
-## Your Integration Checklist
+## Task I-1 — API Path Audit
 
-### ✅ 1. API Path Consistency
+Verify the string `/api/auth/login` appears consistently in all three places:
 
-Verify the API path is **identical** across all three locations:
+| Location | Where to Check | Expected Value |
+|----------|----------------|----------------|
+| Backend routes | `backend/src/routes/auth.routes.js` | `router.post("/login", ...)` |
+| Backend server | `backend/server.js` | `app.use("/api/auth", authRoutes)` |
+| Frontend service | `frontend/src/services/auth.service.ts` | `baseURL: "/api/auth"` + `post("/login", ...)` |
 
-| Location                                     | Should match spec      |
-|----------------------------------------------|------------------------|
-| `backend/src/routes/auth.routes.js`          | `router.post("/signup", ...)` |
-| `server.js` route mount                      | `app.use("/api/auth", authRoutes)` |
-| `frontend/src/services/auth.service.ts`      | `authApi.post("/auth/signup", ...)` |
-| Spec `API Contract`                           | `POST /api/auth/signup` |
+The combined path must be `POST /api/auth/login` from the browser's perspective.
 
-Full path breakdown: `server mount (/api/auth)` + `router path (/signup)` = `/api/auth/signup` ✓
+**Common mistake:** If routes file has `/api/login` and server mounts at `/api/auth`,
+the actual path becomes `/api/auth/api/login` — double prefix. Check carefully.
 
-### ✅ 2. Environment Variables
+---
 
-**Backend `.env`** — verify all vars are present and match your actual values:
+## Task I-2 — Environment Variables Audit
+
+Verify `backend/.env` has ALL these exact values:
 ```
 PORT=5000
 MONGO_URI=mongodb://localhost:27017/saas_modules
@@ -42,144 +44,175 @@ NODE_ENV=development
 CLIENT_URL=http://localhost:5173
 ```
 
-**Backend `.env.example`** — safe template (no real secrets):
-```
-PORT=5000
-MONGO_URI=mongodb://localhost:27017/your_db
-JWT_SECRET=your_super_secret_key_here
-JWT_EXPIRES_IN=7d
-NODE_ENV=development
-CLIENT_URL=http://localhost:5173
-```
+Verify `backend/.env.example` has the same keys with empty/placeholder values.
 
-**Frontend `.env`** — for Vite:
-```
-# Leave blank in dev — Vite proxy handles /api → localhost:5000
-VITE_API_BASE_URL=
-```
-
-Verify:
-- [ ] All vars are in `.env` AND in `.env.example`
-- [ ] `.env` is in `.gitignore` (add a note if not already present)
-- [ ] `VITE_` prefix on all frontend env vars (Vite requirement)
-- [ ] No env vars hardcoded anywhere in JS/TS files
-
-### ✅ 3. Vite Proxy (Dev CORS solution)
-
-`frontend/vite.config.ts`:
-```ts
-server: {
-  port: 5173,
-  proxy: {
-    "/api": {
-      target: "http://localhost:5000",
-      changeOrigin: true,
-    },
-  },
-},
-```
-
-This means:
-- Frontend calls `/api/auth/signup`
-- Vite rewrites it to `http://localhost:5000/api/auth/signup`
-- No CORS error in development
-
-Verify:
-- [ ] Proxy target matches `PORT` in backend `.env`
-- [ ] Frontend client uses relative path (`/api/...`) not absolute URL in dev
-- [ ] `VITE_API_BASE_URL` is empty in dev `.env` so proxy kicks in
-
-### ✅ 4. CORS Configuration (Backend)
-
-`backend/server.js`:
-```js
-app.use(cors({
-  origin: process.env.CLIENT_URL || "http://localhost:5173",
-  credentials: true,
-}));
-```
-
-Verify:
-- [ ] `CLIENT_URL` matches the actual frontend dev URL
-- [ ] `credentials: true` matches `withCredentials: true` in Axios client
-- [ ] Not `origin: "*"` — explicit origin required for credentialed requests
-
-### ✅ 5. Axios Client Configuration
-
-`frontend/src/services/auth.service.ts`:
-```ts
-const API_BASE = import.meta.env.VITE_API_BASE_URL || "/api";
-
-const authApi = axios.create({
-  baseURL: API_BASE,
-  headers: { "Content-Type": "application/json" },
-  withCredentials: true,
-});
-```
-
-Verify:
-- [ ] `withCredentials: true` matches backend CORS `credentials: true`
-- [ ] `baseURL` falls back to `/api` when `VITE_API_BASE_URL` is empty
-- [ ] All API functions use this `authApi` instance — not raw `axios`
-
-### ✅ 6. Response Shape Alignment
-
-Verify the backend response shape matches what the frontend expects:
-
-Backend sends:
-```json
-{
-  "success": true,
-  "message": "Account created successfully",
-  "token": "<jwt>",
-  "user": { "id": "...", "name": "...", "email": "...", "role": "...", "createdAt": "..." }
-}
-```
-
-Frontend reads (`auth.service.ts`):
-```ts
-const { data } = await authApi.post<AuthResponse>("/auth/signup", payload);
-return data; // { success, message, token, user }
-```
-
-Frontend stores:
-```ts
-localStorage.setItem("token", res.token);
-```
-
-Verify:
-- [ ] `AuthResponse` TypeScript interface matches exact backend shape
-- [ ] `AuthUser` interface matches `user` object from backend (no `password`, `__v`)
-
-### ✅ 7. Final Smoke Test (Manual)
-
-Run both services and confirm:
-
-```bash
-# Terminal 1
-cd backend && npm install && npm run dev
-# Expected: "🚀  Auth-Signup service running in development mode on port 5000"
-
-# Terminal 2
-cd frontend && npm install && npm run dev
-# Expected: "  ➜  Local:   http://localhost:5173/"
-```
-
-Test with curl or browser:
-
-```bash
-curl -X POST http://localhost:5000/api/auth/signup \
-  -H "Content-Type: application/json" \
-  -d '{"name":"Test User","email":"test@example.com","password":"SecurePass@1"}'
-# Expected 201: { "success": true, "token": "...", "user": { ... } }
-```
-
-Then open `http://localhost:5173` — form should submit and receive the token.
+Verify each env var is actually consumed:
+- `PORT` → `server.js` listen
+- `MONGO_URI` → `config/db.js` mongoose.connect
+- `JWT_SECRET` → `token.util.js` jwt.sign + jwt.verify
+- `JWT_EXPIRES_IN` → `token.util.js` jwt.sign expiresIn
+- `NODE_ENV` → `error.middleware.js` stack trace gate + `rateLimiter.middleware.js` skip
+- `CLIENT_URL` → `server.js` CORS origin
 
 ---
 
-## Output
+## Task I-3 — CORS + Proxy Audit
 
-Integration Agent does not create new files.
-It patches and verifies existing files across both `backend/` and `frontend/`.
-It produces a final integration report as a comment in `HOW_TO_RUN.md`.
+### Backend CORS
+In `backend/server.js`, CORS must be configured with:
+```js
+cors({ origin: process.env.CLIENT_URL })
+```
+`CLIENT_URL=http://localhost:5173` → matches Vite's default dev port.
+
+### Frontend Vite Proxy
+In `frontend/vite.config.ts`, proxy must forward to backend port:
+```ts
+proxy: {
+  "/api": {
+    target: "http://localhost:5000",
+    changeOrigin: true,
+  },
+}
+```
+`PORT=5000` → matches Vite proxy target.
+
+**Verify the three ports match:**
+| Config | Value |
+|--------|-------|
+| Backend `PORT` env var | `5000` |
+| Vite proxy `target` | `http://localhost:5000` |
+| CORS `CLIENT_URL` env var | `http://localhost:5173` |
+| Vite dev server default | `5173` |
+
+---
+
+## Task I-4 — Response Shape Audit
+
+The `AuthResponse` TypeScript interface in `frontend/src/services/auth.service.ts`
+must match the exact JSON that the backend `login` controller sends.
+
+### Backend sends (200 OK):
+```json
+{
+  "success": true,
+  "message": "Login successful",
+  "token": "eyJ...",
+  "user": {
+    "id": "664f...",
+    "name": "Sumita Sinha",
+    "email": "sumita@example.com",
+    "role": "user",
+    "isVerified": false,
+    "lastLogin": "2026-04-06T10:00:00.000Z",
+    "createdAt": "2025-06-01T10:00:00.000Z",
+    "updatedAt": "2026-04-06T10:00:00.000Z"
+  }
+}
+```
+
+### Frontend interface must include:
+```ts
+interface AuthResponse {
+  success: boolean;
+  message: string;
+  token: string;
+  user: {
+    id: string;
+    name: string;
+    email: string;
+    role: string;
+    isVerified: boolean;
+    lastLogin?: string;   // ← present in Login, absent in Signup (optional)
+    createdAt: string;
+    updatedAt: string;
+  };
+}
+```
+
+**Key difference from Signup:** Login response includes `lastLogin`.
+The `toJSON` transform in `User.js` must include `lastLogin` in the output.
+The `AuthResponse` type marks it as optional (`lastLogin?`) so it works for both.
+
+---
+
+## Task I-5 — Smoke Test
+
+Run both servers and verify the complete flow:
+
+### Backend Smoke Test
+```bash
+cd SourceCode/Auth/Login/backend
+npm install
+npm run dev
+# Expected: "MongoDB connected: localhost" + "Server running on port 5000"
+```
+
+```bash
+# Register a test user first (use Signup if available, or directly insert)
+# Then test Login:
+curl -X POST http://localhost:5000/api/auth/login \
+  -H "Content-Type: application/json" \
+  -d '{"email":"test@example.com","password":"SecurePass@1"}'
+# Expected: HTTP 200 with token + user object
+```
+
+```bash
+# Test wrong password:
+curl -X POST http://localhost:5000/api/auth/login \
+  -H "Content-Type: application/json" \
+  -d '{"email":"test@example.com","password":"wrongpassword"}'
+# Expected: HTTP 401 { "success": false, "message": "Invalid email or password." }
+```
+
+```bash
+# Test non-existent email:
+curl -X POST http://localhost:5000/api/auth/login \
+  -H "Content-Type: application/json" \
+  -d '{"email":"nobody@example.com","password":"anypassword"}'
+# Expected: HTTP 401 { "success": false, "message": "Invalid email or password." }
+# ← SAME message as wrong password (enumeration prevention)
+```
+
+### Frontend Smoke Test
+```bash
+cd SourceCode/Auth/Login/frontend
+npm install
+npm run dev
+# Expected: Vite dev server at http://localhost:5173
+```
+
+Navigate to `http://localhost:5173`:
+- [ ] Login form renders (ISKCON logo, fields, buttons)
+- [ ] Submit with wrong credentials → red error banner: "Invalid email or password."
+- [ ] Submit with correct credentials → token stored in `localStorage`
+- [ ] Click "Create an account" → navigates to `/signup`
+- [ ] On Signup page, click "Log in" → navigates back to `/login`
+
+---
+
+## Cross-Navigation Verification
+
+The Login module must include both pages for seamless navigation:
+
+| Route | Page | Cross-link to |
+|-------|------|---------------|
+| `/login` | LoginPage | → `/signup` ("Create an account") |
+| `/signup` | SignupPage | → `/login` ("Log in") |
+
+Both links must use React Router `<Link>` (not `<a href>`) to preserve SPA behaviour.
+
+---
+
+## Integration Checklist
+
+- [ ] `POST /api/auth/login` resolves without double-prefix
+- [ ] `backend/.env` has all 6 required variables with exact values
+- [ ] CORS origin `http://localhost:5173` matches Vite port
+- [ ] Vite proxy target `http://localhost:5000` matches backend PORT
+- [ ] `AuthResponse` type includes `lastLogin?` field
+- [ ] Login returns 401 with SAME message for both "not found" and "wrong password"
+- [ ] `npm run dev` works in both `backend/` and `frontend/` without errors
+- [ ] Browser form submit stores token in `localStorage`
+- [ ] "Create an account" → `/signup` works (React Router Link)
+- [ ] "Log in" on Signup page → `/login` works (React Router Link)

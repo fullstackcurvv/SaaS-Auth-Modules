@@ -1,7 +1,7 @@
 # Login Module — Specification
 
 > **Module:** Auth / Login
-> **Status:** 🔲 Planned — `SourceCode/Auth/Login/`
+> **Status:** ✅ Built — `SourceCode/Auth/Login/`
 > **Version:** 1.0.0
 
 ---
@@ -10,16 +10,16 @@
 
 Create a reusable, production-ready Login module for MERN SaaS applications.
 Any new SaaS product can drop this module in and get a fully working
-user authentication system (email + password → JWT) immediately.
+user authentication system with JWT-based session management immediately.
 
 ---
 
 ## Inputs
 
-| Field    | Type   | Required | Rules                                               |
-|----------|--------|----------|-----------------------------------------------------|
-| email    | string | Yes      | Valid email format, stored lowercase                |
-| password | string | Yes      | 8–72 chars (validation only — no regex rules on login) |
+| Field    | Type   | Required | Rules                                  |
+|----------|--------|----------|----------------------------------------|
+| email    | string | Yes      | Valid email format, trimmed, lowercase |
+| password | string | Yes      | Non-empty string (min 1 character)     |
 
 ---
 
@@ -33,13 +33,14 @@ user authentication system (email + password → JWT) immediately.
 **User object shape:**
 ```json
 {
-  "id":        "mongo_object_id",
-  "name":      "Sumita Sinha",
-  "email":     "user@example.com",
-  "role":      "user",
+  "id":         "mongo_object_id",
+  "name":       "Sumita Sinha",
+  "email":      "user@example.com",
+  "role":       "user",
   "isVerified": false,
-  "createdAt": "2025-01-01T00:00:00.000Z",
-  "updatedAt": "2025-01-01T00:00:00.000Z"
+  "lastLogin":  "2026-04-06T10:00:00.000Z",
+  "createdAt":  "2025-01-01T00:00:00.000Z",
+  "updatedAt":  "2026-04-06T10:00:00.000Z"
 }
 ```
 
@@ -47,20 +48,32 @@ user authentication system (email + password → JWT) immediately.
 
 ## Business Rules
 
-1. **Email must exist** — return 401 Unauthorised if email not found (do not hint which field is wrong)
-2. **Password must match** — use `matchPassword()` instance method; return 401 if mismatch
-3. **Single ambiguous error** — always return "Invalid email or password" (prevents user enumeration)
-4. **Password never returned** — `select: false` on schema + `toJSON` transform
-5. **JWT signed with env secret** — never hardcoded
-6. **Rate limiting** — 10 requests per 15 minutes per IP on the login endpoint (lower than signup)
-7. **Input sanitised** — Zod parses and coerces all fields before reaching DB
-8. **Update lastLogin** — set `lastLogin: new Date()` on successful login
+1. **Email must exist** — return 401 if no account matches the email
+2. **Password must match** — bcrypt compare against stored hash
+3. **Generic 401 message** — same error for "not found" AND "wrong password" (prevents enumeration)
+4. **lastLogin updated** — timestamp set on every successful login
+5. **Password never returned** — `select: false` on schema + `toJSON` transform
+6. **JWT signed with env secret** — never hardcoded
+7. **Strict rate limiting** — 10 requests per 15 minutes per IP (stricter than Signup)
+8. **Input sanitised** — Zod parses and coerces all fields before reaching DB
 
 ---
 
 ## Tech Constraints
 
-Same as the Signup module (see `SourceCode/modules/auth/signup/spec.md`).
+| Layer      | Technology                            |
+|------------|---------------------------------------|
+| Backend    | Node.js v18+ + Express v4             |
+| Database   | MongoDB + Mongoose v8                 |
+| Auth       | JWT (`jsonwebtoken` v9)               |
+| Hashing    | `bcryptjs` v2 (compare only)          |
+| Validation | `zod` v3 — both backend and frontend  |
+| Rate limit | `express-rate-limit` v7               |
+| Frontend   | React 18 + Vite + TypeScript strict   |
+| Styling    | Tailwind CSS v3 + shadcn/ui tokens    |
+| Forms      | `react-hook-form` + zod resolver      |
+| HTTP client| `axios` + Vite dev proxy              |
+| Animation  | Framer Motion v11                     |
 
 ---
 
@@ -91,8 +104,9 @@ POST /api/auth/login
     "email":      "sumita@example.com",
     "role":       "user",
     "isVerified": false,
+    "lastLogin":  "2026-04-06T10:00:00.000Z",
     "createdAt":  "2025-06-01T10:00:00.000Z",
-    "updatedAt":  "2025-06-01T10:00:00.000Z"
+    "updatedAt":  "2026-04-06T10:00:00.000Z"
   }
 }
 ```
@@ -105,7 +119,8 @@ POST /api/auth/login
   "success": false,
   "message": "Validation failed",
   "errors": [
-    { "field": "email", "message": "Invalid email address" }
+    { "field": "email",    "message": "Invalid email address" },
+    { "field": "password", "message": "Password is required" }
   ]
 }
 ```
@@ -122,7 +137,16 @@ POST /api/auth/login
 ```json
 {
   "success": false,
-  "message": "Too many login attempts — please try again after 15 minutes."
+  "message": "Too many login attempts from this IP — please try again after 15 minutes."
+}
+```
+
+**500 — Server Error**
+```json
+{
+  "success": false,
+  "message": "Internal Server Error",
+  "stack": "..." // development only
 }
 ```
 
@@ -130,7 +154,31 @@ POST /api/auth/login
 
 ## Environment Variables
 
-Same set as Signup. No new variables required.
+```env
+PORT=5000
+MONGO_URI=mongodb://localhost:27017/saas_modules
+JWT_SECRET=jwt_key
+JWT_EXPIRES_IN=7d
+NODE_ENV=development
+CLIENT_URL=http://localhost:5173
+```
+
+---
+
+## Frontend UI
+
+| Element               | Detail                                              |
+|-----------------------|-----------------------------------------------------|
+| Layout                | Split-screen — ImageSlider left, form right         |
+| Logo                  | ISKCON Kolkata (inline SVG, top of form)            |
+| Heading               | "Welcome back!"                                     |
+| Subheading            | "Log in to continue learning"                       |
+| Fields                | Email (@ icon) + Password (lock icon + show/hide)   |
+| Links                 | "Forgot Password?" → /forgot-password               |
+| Primary CTA           | "Log in" button with loading spinner                |
+| Social login          | Facebook + Google buttons (OAuth placeholders)      |
+| Crosslink             | "Create an account" → /signup                       |
+| Footer                | Copyright + Privacy Policy                          |
 
 ---
 
@@ -144,22 +192,11 @@ SourceCode/Auth/Login/
 
 ---
 
-## Differences from Signup
-
-| Aspect | Signup | Login |
-|--------|--------|-------|
-| Fields | name + email + password + confirm | email + password only |
-| Rate limit | 100/15min | 10/15min |
-| Success code | 201 Created | 200 OK |
-| Error on bad creds | N/A | 401 (ambiguous) |
-| Post-success action | Create user + JWT | JWT + update lastLogin |
-| FE form fields | 4 fields + strength meter | 2 fields, no strength meter |
-
----
-
 ## Future Enhancements (Not in v1.0)
 
-- [ ] "Remember me" checkbox → longer JWT expiry or refresh token
-- [ ] Failed login attempt counter → lockout after N attempts
-- [ ] Login notification email
-- [ ] OAuth (Google / GitHub) login
+- [ ] Refresh token with httpOnly cookie
+- [ ] "Remember me" persistent session
+- [ ] OAuth (Google / Facebook) login
+- [ ] Account lockout after N failed attempts
+- [ ] Multi-factor authentication (MFA)
+- [ ] Audit log of login events

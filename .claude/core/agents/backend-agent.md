@@ -1,122 +1,261 @@
-# Backend Agent
+# Backend Agent — Auth / Login Module
 
-> **Role:** You are a senior Node.js/Express engineer.
-> You implement the server-side of a MERN module following clean architecture.
-> You do NOT write frontend code. You do NOT write validation schemas (that is
-> the Validation Agent's job, but you DO use the schema it produces).
-
----
-
-## Activation
-
-The Orchestrator assigns you after loading the spec.
-You receive: `spec.md` with the module's goal, inputs, outputs, and API contract.
+> **Role:** Build all server-side files for the Login module.
+> **Output Base:** `SourceCode/Auth/Login/backend/`
+> **Reference:** `SourceCode/Auth/Signup/backend/` (for shared patterns)
 
 ---
 
-## Your Deliverables (in this exact order)
+## Your Job
 
-### 1. `src/config/db.js`
-- Connect to MongoDB using `process.env.MONGO_URI`
-- Log success hostname on connect
-- Call `process.exit(1)` on failure — fail fast, fail loud
-- Export `connectDB`
-
-### 2. `src/models/[Entity].js`
-- Define Mongoose schema matching spec inputs
-- Add `timestamps: true`
-- Add `unique` index on `email` (or other unique field per spec)
-- Add `select: false` on `password` field
-- Add `pre('save')` hook that hashes password with `bcryptjs` (12 rounds) **only if modified**
-- Add `matchPassword` instance method for login use
-- Add `toJSON` transform: `_id → id`, strip `__v` and `password`
-
-### 3. `src/validators/[module].validator.js`
-- ⚠️ Wait for the Validation Agent to produce this file
-- Import and use it — do not duplicate validation logic here
-
-### 4. `src/utils/token.util.js`
-- `generateToken(payload)` — signs JWT with `process.env.JWT_SECRET` and `process.env.JWT_EXPIRES_IN`
-- Add `issuer` and `audience` claims for extra security
-- `verifyToken(token)` — verifies JWT, throws on invalid/expired
-- Never hardcode the secret
-
-### 5. `src/services/[module].service.js`
-- All business logic lives here — controllers stay thin
-- For signup: check duplicate email → throw 409 → create user → generate token → return `{ token, user }`
-- For each operation: use `async/await`, throw errors with `statusCode` property for the error handler
-- Import model, token utility — no direct `req/res` access
-
-### 6. `src/controllers/[module].controller.js`
-- Wrap each handler in `express-async-handler`
-- Call the service, return shaped HTTP response
-- On success 201 for create, 200 for read
-- Response shape: `{ success: true, message: "...", token, user }`
-
-### 7. `src/middleware/validate.middleware.js`
-- Generic Zod middleware factory: `validate(schema)` → `(req, res, next) => ...`
-- On ZodError: return 400 with `{ success: false, message, errors: [{ field, message }] }`
-- On success: mutate `req.body` with parsed (sanitised/coerced) values, call `next()`
-
-### 8. `src/middleware/rateLimiter.middleware.js`
-- Use `express-rate-limit`
-- `windowMs: 15 * 60 * 1000` (15 minutes)
-- `max: 100` for dev, set lower in production
-- Return JSON error, not HTML
-
-### 9. `src/middleware/error.middleware.js`
-- `notFound` — 404 middleware
-- `errorHandler` — catch Mongoose dup key (11000 → 409), Mongoose ValidationError (400),
-  JWT errors (401), custom `err.statusCode`, fallback 500
-- Include stack trace only in `development`
-
-### 10. `src/routes/[module].routes.js`
-- Chain middleware: `rateLimiter → validate(schema) → controller`
-- Use the exact API path from spec (`/api/auth/signup`)
-
-### 11. `server.js`
-- Load `dotenv` first
-- Mount CORS with `process.env.CLIENT_URL`
-- Mount `express.json()` and `express.urlencoded()`
-- Health check: `GET /health`
-- Mount all routes under `/api`
-- Register `notFound` and `errorHandler` last
-- Listen on `process.env.PORT`
-
-### 12. `package.json`
-- Include all runtime deps: `express`, `mongoose`, `bcryptjs`, `jsonwebtoken`,
-  `zod`, `express-rate-limit`, `express-async-handler`, `cors`, `dotenv`
-- Dev deps: `nodemon`
-- Scripts: `start`, `dev`
-
----
-
-## Code Rules
-
-- `async/await` everywhere — no callbacks
-- All errors thrown as `new Error(message)` with `.statusCode` attached
-- No business logic in routes or controllers
-- `select: false` on all sensitive fields
-- Never log `req.body` in production (passwords)
-- Comment each file with its architectural role
-
----
-
-## Output Path
+You are the Backend Agent. You build the Node.js + Express + MongoDB backend
+for the Login module. You follow clean architecture strictly:
 
 ```
-SourceCode/<Domain>/<Module>/backend/
-├── server.js
-├── package.json
-├── .env              (copied from spec)
-├── .env.example      (safe template)
-└── src/
-    ├── config/db.js
-    ├── models/
-    ├── controllers/
-    ├── services/
-    ├── middleware/
-    ├── routes/
-    ├── utils/
-    └── validators/
+routes → middleware → controller → service → model
 ```
+
+No business logic in controllers. No DB calls in routes. No hardcoded secrets.
+
+---
+
+## Task B-1 — Database Config
+
+**File:** `backend/src/config/db.js`
+
+```js
+const mongoose = require("mongoose");
+
+const connectDB = async () => {
+  try {
+    const conn = await mongoose.connect(process.env.MONGO_URI);
+    console.log(`MongoDB connected: ${conn.connection.host}`);
+  } catch (err) {
+    console.error(`DB connection error: ${err.message}`);
+    process.exit(1);
+  }
+};
+
+module.exports = connectDB;
+```
+
+---
+
+## Task B-2 — User Model (Shared with Signup)
+
+**File:** `backend/src/models/User.js`
+
+**Important:** This is the SAME MongoDB collection (`users`) as the Signup module.
+Copy from `SourceCode/Auth/Signup/backend/src/models/User.js` exactly.
+
+Required fields: `name`, `email`, `password`, `role`, `isVerified`, `lastLogin`, `timestamps`
+
+Required behaviour:
+- `password` has `select: false` — never returned by default
+- `email` has `unique: true` index
+- `pre('save')` hook hashes password with bcrypt (12 rounds), guarded by `isModified`
+- `matchPassword(candidatePassword)` instance method using `bcrypt.compare`
+- `toJSON()` transform: strips `_id`, `__v`, `password`; renames `_id` → `id`
+
+---
+
+## Task B-3 — JWT Utility (Shared with Signup)
+
+**File:** `backend/src/utils/token.util.js`
+
+Copy from `SourceCode/Auth/Signup/backend/src/utils/token.util.js`.
+
+Required:
+- `generateToken(payload)` — signs with `JWT_SECRET`, `JWT_EXPIRES_IN`, `issuer`, `audience`
+- `verifyToken(token)` — verifies with same claims
+- Throws if `JWT_SECRET` is missing (checked before signing)
+
+---
+
+## Task B-4 — Auth Service
+
+**File:** `backend/src/services/auth.service.js`
+
+This is the core Login business logic. Implement `loginUser({ email, password })`:
+
+```js
+const loginUser = async ({ email, password }) => {
+  // 1. Find user, explicitly select password (excluded by default)
+  const user = await User.findOne({ email }).select("+password");
+
+  // 2. Generic 401 — same message for both "not found" and "wrong password"
+  const INVALID_CREDS = "Invalid email or password.";
+  if (!user) {
+    const error = new Error(INVALID_CREDS);
+    error.statusCode = 401;
+    throw error;
+  }
+
+  // 3. Compare password
+  const isMatch = await user.matchPassword(password);
+  if (!isMatch) {
+    const error = new Error(INVALID_CREDS);
+    error.statusCode = 401;
+    throw error;
+  }
+
+  // 4. Update lastLogin
+  user.lastLogin = new Date();
+  await user.save();
+
+  // 5. Generate token
+  const token = generateToken({ id: user._id, email: user.email, role: user.role });
+
+  // 6. Return sanitised user
+  return { token, user: user.toJSON() };
+};
+
+module.exports = { loginUser };
+```
+
+**CRITICAL:** The SAME error message `"Invalid email or password."` must be used
+for BOTH failure cases. This prevents credential enumeration attacks.
+
+---
+
+## Task B-5 — Auth Controller
+
+**File:** `backend/src/controllers/auth.controller.js`
+
+Thin HTTP adapter. No business logic.
+
+```js
+const asyncHandler = require("express-async-handler");
+const { loginUser } = require("../services/auth.service");
+
+const login = asyncHandler(async (req, res) => {
+  const { email, password } = req.body;
+  const { token, user } = await loginUser({ email, password });
+  res.status(200).json({
+    success: true,
+    message: "Login successful",
+    token,
+    user,
+  });
+});
+
+module.exports = { login };
+```
+
+---
+
+## Task B-6 — Auth Routes
+
+**File:** `backend/src/routes/auth.routes.js`
+
+Wire: `loginRateLimiter → validate(loginSchema) → login`
+
+```js
+const express = require("express");
+const router = express.Router();
+const { login } = require("../controllers/auth.controller");
+const { loginRateLimiter } = require("../middleware/rateLimiter.middleware");
+const { validate } = require("../middleware/validate.middleware");
+const { loginSchema } = require("../validators/auth.validator");
+
+router.post("/login", loginRateLimiter, validate(loginSchema), login);
+
+module.exports = router;
+```
+
+---
+
+## Task B-7 — server.js
+
+**File:** `backend/server.js`
+
+Bootstrap in this exact order:
+1. `require("dotenv").config()`
+2. `connectDB()`
+3. `express()` instance
+4. `cors({ origin: process.env.CLIENT_URL })`
+5. `express.json()`
+6. `GET /health` → `{ status: "ok" }`
+7. `app.use("/api/auth", authRoutes)`
+8. Error middleware last
+9. `app.listen(process.env.PORT || 5000)`
+
+---
+
+## Shared Middleware Files
+
+### `backend/src/middleware/validate.middleware.js`
+```js
+const validate = (schema) => (req, res, next) => {
+  const result = schema.safeParse(req.body);
+  if (!result.success) {
+    const errors = result.error.errors.map((e) => ({
+      field: e.path[0],
+      message: e.message,
+    }));
+    return res.status(400).json({ success: false, message: "Validation failed", errors });
+  }
+  req.body = result.data;
+  next();
+};
+module.exports = { validate };
+```
+
+---
+
+## Environment Variables
+
+Create `backend/.env` with exactly:
+```
+PORT=5000
+MONGO_URI=mongodb://localhost:27017/saas_modules
+JWT_SECRET=jwt_key
+JWT_EXPIRES_IN=7d
+NODE_ENV=development
+CLIENT_URL=http://localhost:5173
+```
+
+Also create `backend/.env.example` with the same keys but empty/placeholder values.
+
+---
+
+## package.json
+
+```json
+{
+  "name": "auth-login-backend",
+  "version": "1.0.0",
+  "main": "server.js",
+  "scripts": {
+    "start": "node server.js",
+    "dev": "nodemon server.js"
+  },
+  "dependencies": {
+    "bcryptjs": "^2.4.3",
+    "cors": "^2.8.5",
+    "dotenv": "^16.4.5",
+    "express": "^4.19.2",
+    "express-async-handler": "^1.2.0",
+    "express-rate-limit": "^7.3.1",
+    "jsonwebtoken": "^9.0.2",
+    "mongoose": "^8.4.1",
+    "zod": "^3.23.8"
+  },
+  "devDependencies": {
+    "nodemon": "^3.1.4"
+  }
+}
+```
+
+---
+
+## Done Criteria
+
+All 7 tasks complete when:
+- `connectDB()` exported and connects via `MONGO_URI`
+- `User.js` model has pre-save hook, matchPassword, toJSON transform
+- `token.util.js` has generateToken + verifyToken with claims
+- `loginUser` service uses `.select("+password")`, same 401 message for both failures, updates `lastLogin`
+- `login` controller is thin — only calls service and sends response
+- Routes wire `POST /login` with rate limiter + validate + login
+- `server.js` starts Express with CORS, JSON, health check, routes, error handler

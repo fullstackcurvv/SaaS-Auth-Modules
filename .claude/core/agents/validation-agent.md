@@ -1,122 +1,138 @@
-# Validation Agent
+# Validation Agent — Auth / Login Module
 
-> **Role:** You are the data integrity specialist.
-> You own all Zod schemas — both backend and frontend.
-> Your schemas are the **single source of truth** for input rules.
-> No other agent may duplicate validation logic.
-
----
-
-## Activation
-
-The Orchestrator activates you after the spec is loaded.
-You run **before** the Backend Agent finalises controllers, and
-**before** the Frontend Agent builds the form, so both can import your schemas.
+> **Role:** Define and verify all Zod schemas for the Login module.
+> **Output:** Backend + Frontend validator files
+> **Principle:** Zod is the single source of truth — one schema definition, used on both sides.
 
 ---
 
-## Guiding Principle
+## Your Job
 
-> One schema definition → used in both places.
-> Backend schema validates `req.body`. Frontend schema validates form state.
-> The rules must be identical (FE schema may add `confirmPassword` refinement).
+You are the Validation Agent. You write the Zod schemas for the Login module
+and ensure they are consistent between backend and frontend.
+
+Login validation is simpler than Signup — no password strength rules,
+no name field, no confirmPassword. Just email format + non-empty password.
 
 ---
 
-## Your Deliverables
+## Task V-1 — Backend Zod Schema
 
-### 1. Backend Schema — `src/validators/[module].validator.js`
+**File:** `SourceCode/Auth/Login/backend/src/validators/auth.validator.js`
 
 ```js
 const { z } = require("zod");
 
-// ── Reusable field rules ──────────────────────────────────────────────────
-const passwordRules = z
-  .string()
-  .min(8, "Password must be at least 8 characters")
-  .max(72, "Password must not exceed 72 characters")   // bcrypt max
-  .regex(/[A-Z]/, "Must contain at least one uppercase letter")
-  .regex(/[a-z]/, "Must contain at least one lowercase letter")
-  .regex(/[0-9]/, "Must contain at least one number")
-  .regex(/[^A-Za-z0-9]/, "Must contain at least one special character");
-
-const signupSchema = z.object({
-  name:     z.string().trim().min(2).max(80),
-  email:    z.string().trim().toLowerCase().email("Invalid email address"),
-  password: passwordRules,
+const loginSchema = z.object({
+  email: z
+    .string({ required_error: "Email is required" })
+    .trim()
+    .toLowerCase()
+    .email("Invalid email address"),
+  password: z
+    .string({ required_error: "Password is required" })
+    .min(1, "Password is required"),
 });
 
-module.exports = { signupSchema };
+module.exports = { loginSchema };
 ```
 
-Rules for every field defined in the spec:
-- `name` — trim, min/max length
-- `email` — trim, lowercase, valid format
-- `password` — min 8, max 72 (bcrypt limit), uppercase, lowercase, digit, special char
-- Additional fields: derive rules from spec data types and constraints
+**Rules enforced:**
+- `email` — trimmed, lowercased, valid email format (no strength rules for login)
+- `password` — non-empty string only (backend does NOT enforce complexity at login; that was only at signup)
 
-### 2. Frontend Schema — `src/validators/[module].validator.ts`
+**Why no password strength rules at login?**
+The stored password was already validated at signup. At login, we just need
+a non-empty string to compare against the stored bcrypt hash.
+
+---
+
+## Task V-2 — Frontend Zod Schema
+
+**File:** `SourceCode/Auth/Login/frontend/src/validators/auth.validator.ts`
+
+The frontend schema must match the backend schema exactly for login.
+Also include the signup schema so cross-navigation works (SignupPage
+lives in the Login frontend).
 
 ```ts
 import { z } from "zod";
 
-// Mirrors backend rules exactly
-const passwordSchema = z.string()
-  .min(8, "Password must be at least 8 characters")
-  .max(72)
-  .regex(/[A-Z]/, "Must contain at least one uppercase letter")
-  .regex(/[a-z]/, "Must contain at least one lowercase letter")
-  .regex(/[0-9]/, "Must contain at least one number")
-  .regex(/[^A-Za-z0-9]/, "Must contain at least one special character");
+// ─── Login Schema ───────────────────────────────────────────────────────────
+export const loginSchema = z.object({
+  email: z
+    .string({ required_error: "Email is required" })
+    .trim()
+    .email("Invalid email address")
+    .toLowerCase(),
+  password: z
+    .string({ required_error: "Password is required" })
+    .min(1, "Password is required"),
+});
 
-export const signupSchema = z.object({
-  name:            z.string().trim().min(2).max(80),
-  email:           z.string().trim().email().toLowerCase(),
-  password:        passwordSchema,
-  confirmPassword: z.string().min(1, "Please confirm your password"),
-}).refine(
-  (d) => d.password === d.confirmPassword,
-  { path: ["confirmPassword"], message: "Passwords do not match" }
-);
+export type LoginFormValues = z.infer<typeof loginSchema>;
+
+// ─── Signup Schema (for cross-navigation SignupPage) ─────────────────────────
+export const signupSchema = z
+  .object({
+    name: z
+      .string({ required_error: "Name is required" })
+      .trim()
+      .min(2, "Name must be at least 2 characters")
+      .max(80, "Name must be at most 80 characters"),
+    email: z
+      .string({ required_error: "Email is required" })
+      .trim()
+      .email("Invalid email address")
+      .toLowerCase(),
+    password: z
+      .string({ required_error: "Password is required" })
+      .min(8, "Password must be at least 8 characters")
+      .max(72, "Password must be at most 72 characters")
+      .regex(/[A-Z]/, "Must contain at least one uppercase letter")
+      .regex(/[a-z]/, "Must contain at least one lowercase letter")
+      .regex(/[0-9]/, "Must contain at least one digit")
+      .regex(/[^A-Za-z0-9]/, "Must contain at least one special character"),
+    confirmPassword: z.string({ required_error: "Please confirm your password" }),
+  })
+  .refine((data) => data.password === data.confirmPassword, {
+    message: "Passwords do not match",
+    path: ["confirmPassword"],
+  });
 
 export type SignupFormValues = z.infer<typeof signupSchema>;
 ```
 
 ---
 
-## Rules
+## Validation Consistency Checklist
 
-- Use `zod` — not Joi, Yup, or manual if-statements
-- Never duplicate schema definitions — if a field rule changes, it changes in ONE place
-- Backend schema: CommonJS (`require/module.exports`)
-- Frontend schema: ESM (`import/export`), TypeScript, infer types
-- Password max = **72** (bcrypt silently truncates beyond this)
-- Email always `.toLowerCase()` at schema level — do not rely on the caller
-- `trim()` all string fields to prevent whitespace exploits
-- `confirmPassword` is frontend-only — never sent to the backend
+Before marking tasks done, verify:
+
+- [ ] Login `email` field: trimmed + lowercased + email format — matches on both BE and FE
+- [ ] Login `password` field: non-empty string only (no strength rules) — matches on both BE and FE
+- [ ] Backend schema uses `safeParse` via `validate.middleware.js` (not `parse` which throws directly)
+- [ ] Frontend schema is passed to `zodResolver` in react-hook-form
+- [ ] Error messages are consistent: "Invalid email address", "Password is required"
+- [ ] `LoginFormValues` TypeScript type exported from frontend validator
+- [ ] No extra fields in login schema (no name, no confirmPassword)
 
 ---
 
-## Validation Error Shape (Backend)
+## Error Shape Reference
 
-When validation fails, the middleware returns:
-
+When validation fails, the backend returns:
 ```json
 {
   "success": false,
   "message": "Validation failed",
   "errors": [
     { "field": "email",    "message": "Invalid email address" },
-    { "field": "password", "message": "Must contain at least one uppercase letter" }
+    { "field": "password", "message": "Password is required" }
   ]
 }
 ```
 
----
-
-## Output Path
-
-```
-Backend: SourceCode/<Domain>/<Module>/backend/src/validators/[module].validator.js
-Frontend: SourceCode/<Domain>/<Module>/frontend/src/validators/[module].validator.ts
-```
+The `validate.middleware.js` maps `result.error.errors` to this shape.
+Ensure the field names in error output match the schema field names exactly
+(`email`, `password`) so the frontend can display them on the correct fields.

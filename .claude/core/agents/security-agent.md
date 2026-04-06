@@ -1,154 +1,207 @@
-# Security Agent
+# Security Agent — Auth / Login Module
 
-> **Role:** You are the application security specialist.
-> You harden every module against common web attack vectors:
-> brute-force, credential stuffing, duplicate accounts, weak passwords,
-> and insecure token handling.
-> You do not write UI or business logic — you write security infrastructure.
+> **Role:** Harden the Login module against authentication attacks.
+> **Files:** Backend middleware and service patches
+> **Priority:** HIGH — security tasks block Phase 3 (Frontend)
 
 ---
 
-## Activation
+## Your Job
 
-The Orchestrator activates you after the Backend Agent has produced the model,
-service, and middleware scaffolding. You review and harden those files,
-then add your own security middleware.
+You are the Security Agent. You review and patch the Login backend for:
+- Credential enumeration attacks
+- JWT secret exposure
+- Brute-force / rate limiting
+- Error information leakage
 
 ---
 
-## Your Security Checklist (Run for Every Module)
+## Task S-1 — Prevent Credential Enumeration
 
-### ✅ 1. Password Hashing — `bcryptjs`
+**File:** `SourceCode/Auth/Login/backend/src/services/auth.service.js`
 
-**Location:** `src/models/[Entity].js` — pre-save hook
+**Vulnerability:** If "user not found" returns a different message than
+"wrong password", attackers can enumerate valid email addresses.
 
-```js
-userSchema.pre("save", async function (next) {
-  if (!this.isModified("password")) return next();
-  const salt = await bcrypt.genSalt(12);          // 12 rounds minimum
-  this.password = await bcrypt.hash(this.password, salt);
-  next();
-});
+**Requirement:** BOTH failure cases must return the EXACT SAME response:
+```
+HTTP 401 — { "success": false, "message": "Invalid email or password." }
 ```
 
-Verify:
-- [ ] Salt rounds = **12** (not 10)
-- [ ] Guard: `if (!this.isModified("password")) return next()` — prevents re-hashing on unrelated saves
-- [ ] `password` field has `select: false` on the schema
-- [ ] `toJSON` transform strips `password` from all API responses
-
-### ✅ 2. JWT Security — `src/utils/token.util.js`
-
+**Verify** the service has this pattern:
 ```js
-const generateToken = (payload) => {
-  if (!process.env.JWT_SECRET) throw new Error("JWT_SECRET not defined");
-  return jwt.sign(payload, process.env.JWT_SECRET, {
-    expiresIn: process.env.JWT_EXPIRES_IN || "7d",
-    issuer:   "saas-common-modules",
-    audience: "saas-client",
-  });
-};
-```
+const INVALID_CREDS = "Invalid email or password.";
 
-Verify:
-- [ ] `JWT_SECRET` from env — never hardcoded
-- [ ] `expiresIn` from env — `JWT_EXPIRES_IN`
-- [ ] `issuer` and `audience` claims set (prevents token reuse across services)
-- [ ] `verifyToken` validates same `issuer` + `audience`
-- [ ] Error handler catches `JsonWebTokenError` → 401 and `TokenExpiredError` → 401
+// Case 1: user not found
+if (!user) {
+  const error = new Error(INVALID_CREDS);
+  error.statusCode = 401;
+  throw error;
+}
 
-### ✅ 3. Duplicate User Prevention — `src/services/[module].service.js`
-
-```js
-const existingUser = await User.findOne({ email });
-if (existingUser) {
-  const error = new Error("An account with this email already exists.");
-  error.statusCode = 409;
+// Case 2: wrong password
+const isMatch = await user.matchPassword(password);
+if (!isMatch) {
+  const error = new Error(INVALID_CREDS);
+  error.statusCode = 401;
   throw error;
 }
 ```
 
-Verify:
-- [ ] Check runs BEFORE `User.create()`
-- [ ] Returns 409 (Conflict) — not 400
-- [ ] Mongoose `unique: true` index is also set as a DB-level backup
-- [ ] Error middleware handles Mongoose dup key error (`code 11000`) → 409
+**Red flags to reject:**
+- ❌ "User not found" or "Email not registered"
+- ❌ "Incorrect password" or "Wrong password"
+- ❌ Different HTTP status codes for the two cases
+- ❌ Response time differences (timing attacks — bcrypt compare should always run)
 
-### ✅ 4. Rate Limiting — `src/middleware/rateLimiter.middleware.js`
-
+**Note on timing attacks:** To prevent timing-based enumeration, the bcrypt
+`compare` should ideally run even when the user is not found. Advanced implementation:
 ```js
-const authRateLimiter = rateLimit({
-  windowMs: 15 * 60 * 1000,  // 15 minutes
-  max: 100,                   // 100 req/window in dev; reduce to 10 in prod
-  standardHeaders: true,
-  legacyHeaders: false,
-  handler: (req, res) => {
-    res.status(429).json({
-      success: false,
-      message: "Too many requests — please try again after 15 minutes.",
-    });
-  },
-  skip: (req) => process.env.NODE_ENV === "test",
+// Run dummy compare if user not found (prevents timing attacks)
+const dummyHash = "$2b$12$invalidhashfortimingprotection000000000000000000000000";
+const isMatch = user ? await user.matchPassword(password) : await bcrypt.compare(password, dummyHash);
+if (!user || !isMatch) { throw ... }
+```
+This is optional for v1.0 but recommended.
+
+---
+
+## Task S-2 — Harden JWT Utility
+
+**File:** `SourceCode/Auth/Login/backend/src/utils/token.util.js`
+
+**Requirements:**
+
+1. `JWT_SECRET` must be checked before signing:
+```js
+if (!process.env.JWT_SECRET) {
+  throw new Error("JWT_SECRET environment variable is not set");
+}
+```
+
+2. Token must include `issuer` and `audience` claims:
+```js
+const token = jwt.sign(payload, process.env.JWT_SECRET, {
+  expiresIn: process.env.JWT_EXPIRES_IN || "7d",
+  issuer: "saas-app",
+  audience: "saas-users",
 });
 ```
 
-Verify:
-- [ ] Applied to all auth routes (signup, login, reset-password)
-- [ ] Returns JSON (not HTML default)
-- [ ] `standardHeaders: true` — exposes `RateLimit-*` headers for clients
-- [ ] Skip in test environment to avoid flaky tests
-
-### ✅ 5. CORS Lockdown — `server.js`
-
+3. `verifyToken` must verify with same `issuer` and `audience`:
 ```js
-app.use(cors({
-  origin: process.env.CLIENT_URL || "http://localhost:5173",
-  credentials: true,
-}));
+return jwt.verify(token, process.env.JWT_SECRET, {
+  issuer: "saas-app",
+  audience: "saas-users",
+});
 ```
 
-Verify:
-- [ ] `origin` is NOT `"*"` — explicit allowlist only
-- [ ] `credentials: true` for cookie/auth support
-- [ ] `CLIENT_URL` is in `.env`
-
-### ✅ 6. Input Sanitisation (Zod Middleware)
-
-Verify (in `validate.middleware.js`):
-- [ ] `req.body = schema.parse(req.body)` — replaces body with Zod-cleaned output
-- [ ] Email is `.toLowerCase()` and `.trim()` at schema level
-- [ ] No raw `req.body` values passed to DB queries before parsing
-
-### ✅ 7. Sensitive Data Never Logged
-
-Verify across all files:
-- [ ] No `console.log(req.body)` or `console.log(password)` in any route or service
-- [ ] Error handler does NOT echo back `req.body` in responses
-- [ ] Stack traces only in `NODE_ENV === "development"`
+**Why this matters:** `issuer` and `audience` claims prevent tokens from one
+service being replayed against another service in a multi-service architecture.
 
 ---
 
-## Security Hardening Suggestions (Add as Comments in Code)
+## Task S-3 — Strict Login Rate Limiter
 
-Add these as `// TODO (production)` comments in the relevant files:
+**File:** `SourceCode/Auth/Login/backend/src/middleware/rateLimiter.middleware.js`
 
-- **Helmet.js** — `app.use(helmet())` for security headers
-- **Express slow-down** — rate limiting with progressive delays
-- **Email verification** — `isVerified` flag exists on User model, wire it up
-- **Refresh tokens** — store in httpOnly cookie, access token short-lived (15min)
-- **Password reset token** — time-limited, hashed in DB, single-use
+Login rate limiting is STRICTER than Signup (10 vs 100 max attempts).
+
+```js
+const rateLimit = require("express-rate-limit");
+
+// Login: strict — 10 attempts per 15 minutes per IP
+const loginRateLimiter = rateLimit({
+  windowMs: 15 * 60 * 1000, // 15 minutes
+  max: 10,                   // max 10 requests per window (stricter than signup)
+  skip: () => process.env.NODE_ENV === "test",
+  handler: (req, res) => {
+    res.status(429).json({
+      success: false,
+      message: "Too many login attempts from this IP — please try again after 15 minutes.",
+    });
+  },
+  standardHeaders: true,
+  legacyHeaders: false,
+});
+
+module.exports = { loginRateLimiter };
+```
+
+**Verify:**
+- [ ] `max: 10` (NOT 100 — that's for Signup)
+- [ ] `windowMs: 15 * 60 * 1000` (15 minutes)
+- [ ] `skip` returns `true` in test environment
+- [ ] Custom `handler` returns JSON (not HTML)
+- [ ] Response includes `"success": false`
+- [ ] Export name is `loginRateLimiter` (matches routes import)
 
 ---
 
-## Output
+## Task S-4 — Error Middleware
 
-Security Agent does not create new files — it **reviews and patches** files
-produced by the Backend Agent and adds `rateLimiter.middleware.js`.
+**File:** `SourceCode/Auth/Login/backend/src/middleware/error.middleware.js`
 
-Files reviewed and hardened:
-- `src/models/[Entity].js`
-- `src/utils/token.util.js`
-- `src/services/[module].service.js`
-- `src/middleware/error.middleware.js`
-- `src/middleware/rateLimiter.middleware.js` ← produced by this agent
-- `server.js`
+```js
+const errorHandler = (err, req, res, next) => {
+  // Determine status code
+  let statusCode = err.statusCode || res.statusCode || 500;
+
+  // JWT errors → 401
+  if (err.name === "JsonWebTokenError" || err.name === "TokenExpiredError") {
+    statusCode = 401;
+    err.message = "Invalid or expired token.";
+  }
+
+  // Mongoose duplicate key → 409
+  if (err.code === 11000) {
+    statusCode = 409;
+    const field = Object.keys(err.keyValue || {})[0] || "field";
+    err.message = `An account with this ${field} already exists.`;
+  }
+
+  // Mongoose validation error → 400
+  if (err.name === "ValidationError") {
+    statusCode = 400;
+  }
+
+  // Never echo request body in 500s
+  // Never expose stack trace in production
+  const response = {
+    success: false,
+    message: err.message || "Internal Server Error",
+  };
+
+  if (process.env.NODE_ENV === "development") {
+    response.stack = err.stack;
+  }
+
+  res.status(statusCode).json(response);
+};
+
+module.exports = { errorHandler };
+```
+
+**Requirements:**
+- [ ] JWT errors (`JsonWebTokenError`, `TokenExpiredError`) → 401
+- [ ] Mongoose dup key (`err.code === 11000`) → 409
+- [ ] Stack trace ONLY in development (`NODE_ENV === "development"`)
+- [ ] No request body echoed in error responses (prevents data leakage)
+- [ ] `success: false` in all error responses
+
+---
+
+## Security Checklist
+
+Run through this before marking Phase 2 complete:
+
+- [ ] Both "user not found" and "wrong password" return the EXACT same message
+- [ ] Both cases return HTTP 401 (not 404 for "not found")
+- [ ] `JWT_SECRET` is checked before `jwt.sign()` is called
+- [ ] JWT tokens include `issuer` and `audience` claims
+- [ ] Rate limiter has `max: 10` for login endpoint
+- [ ] Rate limiter skips in test environment
+- [ ] Error middleware doesn't expose stack in production
+- [ ] Error middleware doesn't echo request body
+- [ ] No `console.log(password)` or similar in any file
+- [ ] No passwords or tokens hardcoded anywhere

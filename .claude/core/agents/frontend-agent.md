@@ -1,182 +1,335 @@
-# Frontend Agent
+# Frontend Agent — Auth / Login Module
 
-> **Role:** You are a senior React/TypeScript UI engineer.
-> You build the client-side of every module: the page, the form,
-> the Axios service, and all reusable UI components.
-> You do NOT write backend code or validation schemas (you import them).
-
----
-
-## Activation
-
-The Orchestrator activates you after the Validation Agent has produced
-`src/validators/[module].validator.ts`. You import that schema directly
-into `react-hook-form` via `@hookform/resolvers/zod`.
+> **Role:** Build all React/TypeScript frontend files for the Login module.
+> **Output Base:** `SourceCode/Auth/Login/frontend/`
+> **Reference:** `SourceCode/Auth/Signup/frontend/` (for shared component patterns)
 
 ---
 
-## Tech Stack (Enforced)
+## Your Job
 
-| Concern        | Library                              |
-|----------------|--------------------------------------|
-| Bundler        | Vite + `@vitejs/plugin-react`        |
-| Language       | TypeScript (strict mode)             |
-| Styling        | Tailwind CSS v3 + shadcn/ui tokens   |
-| Forms          | react-hook-form + zod resolver       |
-| HTTP           | Axios (via `src/services/`)          |
-| Animation      | Framer Motion                        |
-| Icons          | lucide-react                         |
-| UI Components  | shadcn/ui pattern (in `components/ui/`) |
+You are the Frontend Agent. You build the complete Vite + React 18 + TypeScript
+frontend for the Login module, matching the provided UI specification exactly.
 
 ---
 
-## Your Deliverables
+## Task F-1 — Project Config
 
-### 1. Project Config Files
+### `frontend/vite.config.ts`
+```ts
+import { defineConfig } from "vite";
+import react from "@vitejs/plugin-react";
+import path from "path";
 
-- `vite.config.ts` — `@` alias, dev proxy `/api → http://localhost:5000`
-- `tsconfig.json` — strict, `@/*` path alias, `vite/client` types
-- `tailwind.config.js` — shadcn CSS variable tokens
-- `postcss.config.js`
-- `index.html`
-- `src/index.css` — Tailwind base + all shadcn CSS variable definitions
-- `package.json` — all required deps
+export default defineConfig({
+  plugins: [react()],
+  resolve: {
+    alias: {
+      "@": path.resolve(__dirname, "./src"),
+    },
+  },
+  server: {
+    proxy: {
+      "/api": {
+        target: "http://localhost:5000",
+        changeOrigin: true,
+      },
+    },
+  },
+});
+```
 
-### 2. `src/lib/utils.ts`
+### `frontend/tsconfig.json`
+```json
+{
+  "compilerOptions": {
+    "target": "ES2020",
+    "useDefineForClassFields": true,
+    "lib": ["ES2020", "DOM", "DOM.Iterable"],
+    "module": "ESNext",
+    "skipLibCheck": true,
+    "moduleResolution": "bundler",
+    "allowImportingTsExtensions": true,
+    "resolveJsonModule": true,
+    "isolatedModules": true,
+    "noEmit": true,
+    "jsx": "react-jsx",
+    "strict": true,
+    "noUnusedLocals": true,
+    "noUnusedParameters": true,
+    "noFallthroughCasesInSwitch": true,
+    "baseUrl": ".",
+    "paths": {
+      "@/*": ["./src/*"]
+    }
+  },
+  "include": ["src"],
+  "references": [{ "path": "./tsconfig.node.json" }]
+}
+```
+
+### `frontend/tailwind.config.js`
+Include shadcn/ui CSS variable tokens in `extend.colors` and configure
+`content` to scan all `src/**/*.{ts,tsx}` files.
+
+### `frontend/index.html`
+```html
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>Log In — SaaS App</title>
+  </head>
+  <body>
+    <div id="root"></div>
+    <script type="module" src="/src/main.tsx"></script>
+  </body>
+</html>
+```
+
+### `frontend/package.json`
+```json
+{
+  "name": "auth-login-frontend",
+  "version": "1.0.0",
+  "scripts": {
+    "dev": "vite",
+    "build": "tsc && vite build",
+    "preview": "vite preview"
+  },
+  "dependencies": {
+    "@hookform/resolvers": "^3.6.0",
+    "axios": "^1.7.2",
+    "framer-motion": "^11.2.12",
+    "lucide-react": "^0.395.0",
+    "react": "^18.3.1",
+    "react-dom": "^18.3.1",
+    "react-hook-form": "^7.52.1",
+    "react-router-dom": "^6.24.0",
+    "zod": "^3.23.8"
+  },
+  "devDependencies": {
+    "@types/react": "^18.3.3",
+    "@types/react-dom": "^18.3.0",
+    "@vitejs/plugin-react": "^4.3.1",
+    "autoprefixer": "^10.4.19",
+    "clsx": "^2.1.1",
+    "postcss": "^8.4.39",
+    "tailwind-merge": "^2.4.0",
+    "tailwindcss": "^3.4.6",
+    "typescript": "^5.2.2",
+    "vite": "^5.3.4"
+  }
+}
+```
+
+---
+
+## Task F-2 — CSS Variables
+
+**File:** `frontend/src/index.css`
+
+Include all shadcn/ui HSL CSS variables for both `:root` (light) and
+`.dark` (dark mode). Base Tailwind imports:
+```css
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+```
+
+---
+
+## Task F-3 — Utils
+
+**File:** `frontend/src/lib/utils.ts`
 
 ```ts
 import { clsx, type ClassValue } from "clsx";
 import { twMerge } from "tailwind-merge";
-export function cn(...inputs: ClassValue[]) { return twMerge(clsx(inputs)); }
+
+export function cn(...inputs: ClassValue[]) {
+  return twMerge(clsx(inputs));
+}
 ```
 
-### 3. `src/services/[module].service.ts`
+---
 
-- Create an `axios` instance with `baseURL = import.meta.env.VITE_API_BASE_URL || "/api"`
-- `withCredentials: true`
-- Export typed functions: `signupRequest(payload)`, etc.
-- Define and export TypeScript interfaces for request/response shapes
-- Never use `any` — always type Axios responses
+## Task F-4 — UI Components
 
-### 4. `src/components/ui/` — Reusable Components
+Copy these from `SourceCode/Auth/Signup/frontend/src/components/ui/` as they
+are shared components:
 
-Always include these for every auth module:
+- `button.tsx` — shadcn Button with variants
+- `input.tsx` — shadcn Input with forwarded ref
+- `label.tsx` — shadcn Label
+- `image-slider.tsx` — ImageSlider with Framer Motion transitions and dot navigation
 
-| File                  | Source Pattern   | Notes                             |
-|-----------------------|------------------|-----------------------------------|
-| `button.tsx`          | OriginUI / shadcn | cva variants, Radix Slot         |
-| `input.tsx`           | OriginUI         | focus ring, disabled state        |
-| `label.tsx`           | shadcn           | Radix LabelPrimitive              |
-| `image-slider.tsx`    | Custom           | AnimatePresence, dot navigation   |
+All must match the shadcn/OriginUI pattern.
 
-### 5. `src/pages/[Module]Page.tsx` — The Main Page
+---
 
-This is the interactive split-screen page:
+## Task F-5 — Axios Service
 
-**Layout:** `w-full h-screen grid grid-cols-1 lg:grid-cols-2`
-- **Left panel** (desktop only): `<ImageSlider images={[...]} interval={4000} />`
-- **Right panel**: The form
+**File:** `frontend/src/services/auth.service.ts`
 
-**Form must include:**
-
-```
-[Full Name]              ← for signup (omit for login)
-[Email Address]
-[Password]  👁          ← show/hide toggle (Eye / EyeOff icon)
-[Confirm Password] 👁   ← for signup (omit for login)
-[Submit Button]          ← shows Loader2 spinner while submitting
-```
-
-**Password strength meter** (signup only):
-- 5-bar colour gradient (red → green) based on rule passes
-- Labels: Weak / Fair / Moderate / Strong / Very strong
-- Checks: 8+ chars, uppercase, lowercase, number, special char
-
-**Inline field errors:**
-- `AnimatePresence` + `motion.p` — animate in/out smoothly
-- Show `AlertCircle` icon + message below each field
-- Use `aria-invalid={!!errors.fieldName}` for accessibility
-
-**Server error banner:**
-- Full-width banner at top of form area
-- Animated with `motion.div`
-- Shown on 409 (duplicate email) or network error
-
-**Success state:**
-- Replace form with `CheckCircle2` icon + "Account Created!" message
-- Provide a "Go to Dashboard" button
-
-**Animation (Framer Motion):**
 ```ts
-const containerVariants = {
-  hidden: { opacity: 0 },
-  visible: { opacity: 1, transition: { staggerChildren: 0.12, delayChildren: 0.2 } },
-};
-const itemVariants = {
-  hidden:   { y: 20, opacity: 0 },
-  visible:  { y: 0,  opacity: 1, transition: { type: "spring", stiffness: 100, damping: 12 } },
-};
+import axios from "axios";
+
+const authApi = axios.create({
+  baseURL: "/api/auth",
+  headers: { "Content-Type": "application/json" },
+});
+
+export interface LoginPayload {
+  email: string;
+  password: string;
+}
+
+export interface SignupPayload {
+  name: string;
+  email: string;
+  password: string;
+}
+
+export interface AuthResponse {
+  success: boolean;
+  message: string;
+  token: string;
+  user: {
+    id: string;
+    name: string;
+    email: string;
+    role: string;
+    isVerified: boolean;
+    lastLogin?: string;
+    createdAt: string;
+    updatedAt: string;
+  };
+}
+
+export const loginRequest = (payload: LoginPayload) =>
+  authApi.post<AuthResponse>("/login", payload);
+
+export const signupRequest = (payload: SignupPayload) =>
+  authApi.post<AuthResponse>("/signup", payload);
 ```
-Apply `variants={containerVariants}` to form wrapper, `variants={itemVariants}` to each field.
 
-### 6. `src/App.tsx`
+Note: `lastLogin` is in the Login response but NOT the Signup response.
+The `AuthResponse` type covers both with `lastLogin?` optional.
 
+---
+
+## Task F-6 — Login Page
+
+**File:** `frontend/src/pages/LoginPage.tsx`
+
+### Layout
+Split-screen: left side = `<ImageSlider />`, right side = login form.
+On mobile, show only the form.
+
+### Form Elements (in order)
+1. **ISKCON Kolkata Logo** — inline SVG at top of form (no external image dependency)
+2. **Heading:** "Welcome back!" (large, bold)
+3. **Subheading:** "Log in to continue learning" (muted text)
+4. **Email field:** Input with `@` / Mail icon prefix
+5. **Password field:** Input with lock icon prefix + show/hide toggle (Eye/EyeOff)
+6. **"Forgot Password?" link:** `<Link to="/forgot-password">` (right-aligned)
+7. **"Log in" button:** Full-width, shows spinner when `isSubmitting`
+8. **OR divider:** Horizontal rule with "OR" text
+9. **Facebook button:** Placeholder social login (not wired)
+10. **Google button:** Placeholder social login (not wired)
+11. **"Create an account" link:** `<Link to="/signup">` — navigates to Signup
+12. **Footer:** Copyright text + Privacy Policy link
+
+### Behaviour
+- Uses `react-hook-form` with `zodResolver(loginSchema)`
+- `onSubmit`: calls `loginRequest(data)`, on success stores `token` in `localStorage`
+- Animated inline field errors with Framer Motion (`AnimatePresence`)
+- Server error (401) shown as red banner above the form
+- `isSubmitting` disables button and shows spinner
+
+### ISKCON Kolkata Logo SVG (inline)
+Use a simplified inline SVG representing the lotus/temple motif.
+Example placeholder structure:
 ```tsx
-import { BrowserRouter, Routes, Route } from "react-router-dom";
+const ISKCONLogo = () => (
+  <svg viewBox="0 0 120 60" className="h-12 w-auto" xmlns="http://www.w3.org/2000/svg">
+    {/* Simplified ISKCON Kolkata temple/lotus SVG paths */}
+    <text x="10" y="40" fontFamily="serif" fontSize="18" fill="#FF6B00" fontWeight="bold">
+      ISKCON
+    </text>
+    <text x="10" y="55" fontFamily="serif" fontSize="10" fill="#666">
+      Kolkata
+    </text>
+  </svg>
+);
+```
+
+---
+
+## Task F-7 — Signup Page (Cross-link Support)
+
+**File:** `frontend/src/pages/SignupPage.tsx`
+
+Copy `SignupPage.tsx` from `SourceCode/Auth/Signup/frontend/src/pages/SignupPage.tsx`.
+
+This file must be included so the `/signup` route works when a user clicks
+"Create an account" from the Login page. The "Log in" link in SignupPage
+must use `<Link to="/login">` (React Router) — not a plain `<a href>`.
+
+---
+
+## Task F-8 — App Router + Entry
+
+### `frontend/src/App.tsx`
+```tsx
+import { BrowserRouter, Routes, Route, Navigate } from "react-router-dom";
+import LoginPage  from "@/pages/LoginPage";
 import SignupPage from "@/pages/SignupPage";
 
 export default function App() {
   return (
     <BrowserRouter>
       <Routes>
-        <Route path="/"       element={<SignupPage />} />
+        <Route path="/"       element={<LoginPage />} />
+        <Route path="/login"  element={<LoginPage />} />
         <Route path="/signup" element={<SignupPage />} />
+        <Route path="*" element={<Navigate to="/login" replace />} />
       </Routes>
     </BrowserRouter>
   );
 }
 ```
 
-### 7. `src/main.tsx`
+### `frontend/src/main.tsx`
+```tsx
+import React from "react";
+import ReactDOM from "react-dom/client";
+import App from "./App";
+import "./index.css";
 
-Standard Vite entry: `ReactDOM.createRoot(...).render(<React.StrictMode><App /></React.StrictMode>)`
+ReactDOM.createRoot(document.getElementById("root")!).render(
+  <React.StrictMode>
+    <App />
+  </React.StrictMode>
+);
+```
 
 ---
 
-## Code Rules
+## Done Criteria
 
-- TypeScript strict — no `any`, no `!` non-null assertion unless unavoidable
-- `"use client"` directive on Radix-based components
-- `aria-*` attributes on all interactive elements
-- `htmlFor` on every `<Label>` matching its `<Input id>`
-- Error boundaries at App level (optional, but noted)
-- `localStorage` for token (dev) — comment that a proper auth context/store is preferred in prod
-
----
-
-## Output Path
-
-```
-SourceCode/<Domain>/<Module>/frontend/
-├── index.html
-├── package.json
-├── vite.config.ts
-├── tsconfig.json
-├── tailwind.config.js
-├── postcss.config.js
-├── .env
-└── src/
-    ├── main.tsx
-    ├── App.tsx
-    ├── index.css
-    ├── lib/utils.ts
-    ├── validators/[module].validator.ts
-    ├── services/[module].service.ts
-    ├── components/ui/
-    │   ├── button.tsx
-    │   ├── input.tsx
-    │   ├── label.tsx
-    │   └── image-slider.tsx
-    └── pages/
-        └── [Module]Page.tsx
-```
+All 8 tasks complete when:
+- [ ] Vite proxy sends `/api` to `localhost:5000`
+- [ ] `@` path alias resolves to `./src`
+- [ ] `title` in `index.html` is "Log In — SaaS App"
+- [ ] `cn()` utility exported from `lib/utils.ts`
+- [ ] All 4 UI components present and match shadcn pattern
+- [ ] `loginRequest` and `signupRequest` exported from `auth.service.ts`
+- [ ] `LoginPage.tsx` has ISKCON logo, all form elements, error states, success state
+- [ ] `LoginPage.tsx` "Create an account" uses `<Link to="/signup">`
+- [ ] `SignupPage.tsx` "Log in" uses `<Link to="/login">`
+- [ ] `App.tsx` routes: `/` and `/login` → LoginPage, `/signup` → SignupPage
+- [ ] TypeScript strict mode — no `any` types
+- [ ] All form field errors animated with Framer Motion
